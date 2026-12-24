@@ -8,11 +8,11 @@ The full plan is in `mcp-recruiting-assistant-plan.md`. It holds each phase's st
 
 ## Current status
 
-**Phase 1: Data and API, in progress.**
+**Phase 2: MCP server, read tools, in progress.**
 
 Open items:
 - I chose to skip the AWS budget alert, so nothing warns about resources left running. Be strict about `cdk destroy` in Phase 11.
-- Confirm who owns the AWS account before Phase 3. It is an organization member account with service control policies, and it also holds `Setuhaul` stacks. Do not touch those or the shared `CDKToolkit` stack.
+- The AWS account is my own. It is an organization member account with service control policies, which may block some services. It also holds `Setuhaul` stacks: do not touch those or the shared `CDKToolkit` stack.
 
 Update this line, and tick the phase below, when I pass a phase and say "next".
 
@@ -38,7 +38,7 @@ You are my tutor. I write the code.
 
 Session 1
 - [x] 0. Setup (budget alert skipped by choice)
-- [ ] 1. Data and API
+- [x] 1. Data and API
 - [ ] 2. MCP server, read tools
 - [ ] 3. Cognito login and permissions
 - [ ] 4. Adapter and agent

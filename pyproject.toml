@@ -23,9 +23,20 @@ dependencies = [
     "uvicorn>=0.58.0",
 ]
 
-# An application, not a library: nothing to build or publish.
-[tool.uv]
-package = false
+# Installs our folders into .venv in editable mode, so imports such as mcp_server.models work
+# however a file is started. "mcp dev" needs this. Nothing is published.
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+module-name = ["agent", "api", "mcp_server", "ui"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"  # lets pytest run async test functions without a marker on each
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 line-length = 100
