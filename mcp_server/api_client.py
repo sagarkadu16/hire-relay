@@ -15,7 +15,6 @@ logger = logging.getLogger(__name__)
 
 API_URL = os.environ.get("API_URL", "http://127.0.0.1:8000")
 SERVICE_KEY = os.environ["SERVICE_KEY"]
-DEV_COMPANY_ID = "acme"  # Phase 3 replaces this with the company from the user's login.
 
 TIMEOUT_SECONDS = 5
 RETRY_DELAYS = (0.5, 1.0)  # two retries, waiting longer before the second
@@ -28,12 +27,14 @@ UNAVAILABLE = (
 )
 
 
-async def api_get(path: str, params: dict[str, Any] | None = None) -> Any:
+async def api_get(path: str, company_id: str, params: dict[str, Any] | None = None) -> Any:
     """GET a path and return its JSON. Retrying is safe because a read changes nothing.
+
+    company_id must come from the caller's verified token, never from the model.
 
     Raises ToolError if the API stays unavailable, and HTTPStatusError for other failures.
     """
-    headers = {"X-Service-Key": SERVICE_KEY, "X-Company-ID": DEV_COMPANY_ID}
+    headers = {"X-Service-Key": SERVICE_KEY, "X-Company-ID": company_id}
     # Leave out unset filters, so they are not sent as empty strings.
     params = {name: value for name, value in (params or {}).items() if value is not None}
 

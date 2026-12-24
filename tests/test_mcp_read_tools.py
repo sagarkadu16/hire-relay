@@ -1,4 +1,8 @@
-"""MCP read tools, called through the in-memory client with a fake API behind them."""
+"""MCP read tools, called through the in-memory client with a fake API behind them.
+
+The in-memory client skips HTTP login, so these tests set the signed-in user directly.
+test_auth.py covers login itself.
+"""
 
 import functools
 import json
@@ -6,6 +10,9 @@ import json
 import httpx2
 import pytest
 from mcp import Client
+from mcp.server.auth.middleware.auth_context import auth_context_var
+from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+from mcp.server.auth.provider import AccessToken
 
 from api.models import CandidateStatus as ApiStatus
 from mcp_server import api_client
@@ -45,9 +52,22 @@ def api(monkeypatch):
     return fake
 
 
+ACME_USER = AccessToken(
+    token="unused",
+    client_id="test-client",
+    scopes=["http://localhost:9000/mcp/read"],
+    subject="user-1",
+    claims={"cognito:groups": ["viewer", "company-acme"]},
+)
+
+
 async def call(tool, **arguments):
-    async with Client(mcp) as client:
-        return await client.call_tool(tool, arguments)
+    signed_in = auth_context_var.set(AuthenticatedUser(ACME_USER))
+    try:
+        async with Client(mcp) as client:
+            return await client.call_tool(tool, arguments)
+    finally:
+        auth_context_var.reset(signed_in)
 
 
 async def test_model_sees_three_read_only_tools_and_no_secrets():
@@ -72,6 +92,14 @@ async def test_search_sends_filters_key_and_company(api):
     assert dict(request.url.params) == {"placed_within_days": "7", "limit": "20"}
     assert request.headers["X-Service-Key"] == "test-service-key"
     assert request.headers["X-Company-ID"] == "acme"
+
+
+async def test_no_signed_in_user_means_no_data(api):
+    async with Client(mcp) as client:
+        result = await client.call_tool("search_candidates", {})
+    assert result.is_error
+    assert "Sign-in is required" in result.content[0].text
+    assert api.requests == []
 
 
 async def test_no_matches_is_an_empty_list_not_an_error(api):
