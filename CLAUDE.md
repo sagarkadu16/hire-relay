@@ -8,10 +8,11 @@ The full plan is in `mcp-recruiting-assistant-plan.md`. It holds each phase's st
 
 ## Current status
 
-**Phase 2: MCP server, read tools, in progress.**
+**Phase 4: Adapter and agent, in progress.**
 
 Open items:
 - I chose to skip the AWS budget alert, so nothing warns about resources left running. Be strict about `cdk destroy` in Phase 11.
+- The Cognito resource server's identifier must equal the MCP server's URL exactly, so it must change when Phase 11 gives the server a new address.
 - The AWS account is my own. It is an organization member account with service control policies, which may block some services. It also holds `Setuhaul` stacks: do not touch those or the shared `CDKToolkit` stack.
 
 Update this line, and tick the phase below, when I pass a phase and say "next".
@@ -39,8 +40,8 @@ You are my tutor. I write the code.
 Session 1
 - [x] 0. Setup (budget alert skipped by choice)
 - [x] 1. Data and API
-- [ ] 2. MCP server, read tools
-- [ ] 3. Cognito login and permissions
+- [x] 2. MCP server, read tools
+- [x] 3. Cognito login and permissions
 - [ ] 4. Adapter and agent
 
 Session 2
