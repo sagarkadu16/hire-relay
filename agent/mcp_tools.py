@@ -28,14 +28,27 @@ def to_model_tool(tool: Tool) -> dict[str, Any]:
     }
 
 
-async def run_tool_call(client: Client, call: ToolCall) -> ToolMessage:
+def is_write(tool: Tool) -> bool:
+    """Anything not clearly marked read-only needs approval, so a missing label is safe."""
+    return tool.annotations is None or tool.annotations.read_only_hint is not True
+
+
+def visible_arguments(call: ToolCall) -> dict[str, Any]:
+    """What the model asked for. If it invents a hidden argument, drop it."""
+    return {name: v for name, v in call["args"].items() if name not in HIDDEN_ARGUMENTS}
+
+
+async def run_tool_call(
+    client: Client, call: ToolCall, hidden: dict[str, str] | None = None
+) -> ToolMessage:
     """Run the tool the model asked for, and return the result or the error as a message.
+
+    hidden holds the arguments that our own code adds to an approved write.
 
     A tool's own errors go back to the model so it can correct itself. A lost connection or an
     expired login raises instead, because the model cannot fix those.
     """
-    # If the model invents a hidden argument, drop it.
-    arguments = {name: v for name, v in call["args"].items() if name not in HIDDEN_ARGUMENTS}
+    arguments = visible_arguments(call) | (hidden or {})
     result = await client.call_tool(call["name"], arguments)
     return ToolMessage(
         content="\n".join(block.text for block in result.content if block.type == "text"),

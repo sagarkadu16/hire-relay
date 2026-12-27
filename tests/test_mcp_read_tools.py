@@ -70,9 +70,10 @@ async def call(tool, **arguments):
         auth_context_var.reset(signed_in)
 
 
-async def test_model_sees_three_read_only_tools_and_no_secrets():
+async def test_read_tools_are_marked_and_take_no_secrets():
     async with Client(mcp) as client:
-        tools = (await client.list_tools()).tools
+        listed = (await client.list_tools()).tools
+    tools = [tool for tool in listed if tool.name != "send_slack_message"]
     inputs = {tool.name: set(tool.input_schema["properties"]) for tool in tools}
     assert inputs == {
         "search_candidates": {"status", "placed_within_days", "limit"},

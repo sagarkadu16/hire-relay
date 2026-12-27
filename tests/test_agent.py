@@ -3,9 +3,11 @@
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
 from mcp import Client
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
 
 from agent.graph import MAX_STEPS, STEP_LIMIT_REPLY, build_graph
 from agent.mcp_tools import to_model_tool
@@ -37,7 +39,7 @@ def server():
     mcp = MCPServer("Test")
     mcp.received = []
 
-    @mcp.tool()
+    @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
     def find(name: str) -> str:
         """Find someone."""
         if name == "nobody":
@@ -53,10 +55,17 @@ def server():
     return mcp
 
 
-async def ask(server, model, question="hi"):
+CONFIG = {"configurable": {"thread_id": "1"}}
+START = {"messages": [HumanMessage("hi")], "steps": 0}
+
+
+async def ask(server, model, *answers):
+    """Ask one question, giving each list of answers when the agent pauses for approval."""
     async with Client(server) as client:
-        graph = await build_graph(client, model)
-        state = await graph.ainvoke({"messages": [HumanMessage(question)], "steps": 0})
+        graph = await build_graph(client, model, InMemorySaver(), "user-1")
+        state = await graph.ainvoke(START, CONFIG)
+        for answer in answers:
+            state = await graph.ainvoke(Command(resume=answer), CONFIG)
     return state["messages"]
 
 
@@ -86,8 +95,11 @@ async def test_hidden_arguments_are_removed_without_changing_the_original():
 
 async def test_model_cannot_supply_hidden_arguments(server):
     call = wants("send", text="hi", idempotency_key="fake", approval_token="fake")
-    await ask(server, ScriptedModel(call, AIMessage("done")))
-    assert server.received == [("hi", "none", "none")]
+    await ask(server, ScriptedModel(call, AIMessage("done")), [True])
+    [(text, key, token)] = server.received
+    assert text == "hi"
+    assert key not in ("fake", "none")
+    assert token not in ("fake", "none")
 
 
 async def test_tool_result_goes_back_to_the_model(server):
@@ -119,10 +131,9 @@ async def test_model_sees_errors_and_can_recover(server, call, expected):
 
 async def test_endless_loop_stops_and_the_conversation_still_works(server):
     model = ScriptedModel(wants("find", name="Priya"))
-    config = {"configurable": {"thread_id": "1"}}
     async with Client(server) as client:
-        graph = await build_graph(client, model, InMemorySaver())
-        state = await graph.ainvoke({"messages": [HumanMessage("hi")], "steps": 0}, config)
+        graph = await build_graph(client, model, InMemorySaver(), "user-1")
+        state = await graph.ainvoke(START, CONFIG)
         assert len(model.seen) == MAX_STEPS
         assert state["messages"][-1].text == STEP_LIMIT_REPLY
 
@@ -131,5 +142,5 @@ async def test_endless_loop_stops_and_the_conversation_still_works(server):
         assert calls == sum(isinstance(m, ToolMessage) for m in state["messages"])
 
         model.replies = (AIMessage("fresh start"),)
-        state = await graph.ainvoke({"messages": [HumanMessage("again")], "steps": 0}, config)
+        state = await graph.ainvoke({"messages": [HumanMessage("again")], "steps": 0}, CONFIG)
     assert state["messages"][-1].text == "fresh start"

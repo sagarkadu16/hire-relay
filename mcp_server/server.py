@@ -17,14 +17,24 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from mcp_server.api_client import api_get
+from mcp_server.approval import require_approval
 from mcp_server.auth import (
     READ_SCOPE,
     SERVER_URL,
     WRITE_SCOPE,
     CognitoTokenVerifier,
     current_caller,
+    require_writer,
 )
-from mcp_server.models import CandidateDetail, CandidateList, CandidateStatus, TemplateList
+from mcp_server.models import (
+    CandidateDetail,
+    CandidateList,
+    CandidateStatus,
+    TemplateList,
+    WriteResult,
+)
+from mcp_server.outbox import write_once
+from mcp_server.slack import post_message
 
 load_dotenv()
 
@@ -113,6 +123,43 @@ async def search_templates(
     """
     rows = await api_get("/templates", current_caller().company_id, {"query": query})
     return TemplateList(templates=rows)
+
+
+# Write tools take these two as well. The agent fills them in and hides them from the model.
+IdempotencyKey = Annotated[
+    str, Field(min_length=1, max_length=100, description="Unique to one approved write.")
+]
+ApprovalToken = Annotated[
+    str, Field(max_length=4096, description="Signed proof that the user approved this write.")
+]
+
+
+@mcp.tool(
+    annotations=ToolAnnotations(
+        read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True
+    )
+)
+async def send_slack_message(
+    text: Annotated[
+        str, Field(min_length=1, max_length=3000, description="The final message, word for word.")
+    ],
+    idempotency_key: IdempotencyKey,
+    approval_token: ApprovalToken,
+) -> WriteResult:
+    """Post a message to the hiring channel in Slack.
+
+    Write the complete message, with no {blanks} left in it. The user is shown the exact text
+    and must approve it before it is posted, so do not ask for permission yourself. The status
+    "sent" means it was posted, and "already_sent" means it was posted earlier. "unknown" means
+    Slack did not confirm it: tell the user to check the channel, and do not send it again.
+    """
+    caller = require_writer()
+    tool, arguments = "send_slack_message", {"text": text}
+    require_approval(approval_token, caller.user_id, tool, arguments, idempotency_key)
+    status = await write_once(
+        caller.company_id, idempotency_key, tool, arguments, lambda: post_message(text)
+    )
+    return WriteResult(status=status)
 
 
 @mcp.resource("recruiting://statuses", mime_type="application/json")

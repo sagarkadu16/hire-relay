@@ -7,13 +7,16 @@ uv run python -m agent.chat "Who was placed this week?"  ask one question
 import asyncio
 import os
 import sys
+from typing import Any
 
 import httpx2
+import jwt
 from dotenv import load_dotenv
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_openrouter import ChatOpenRouter
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Command
 from mcp import Client
 from mcp.client.oauth import AuthorizationRequiredError, BearerAuth
 from openrouter.errors import OpenRouterError
@@ -35,14 +38,46 @@ def make_model() -> ChatOpenRouter:
     )
 
 
+def printable(text: str) -> str:
+    """Show hidden characters as codes, so text cannot erase or disguise what is on screen."""
+    return "".join(
+        c if c.isprintable() or c == "\n" else c.encode("unicode_escape").decode() for c in text
+    )
+
+
+def ask_yes_or_no(write: dict[str, Any]) -> bool:
+    """Show one write exactly as it will be sent. Anything except y or yes means no."""
+    print(f"\nApproval needed: {write['tool']}")
+    for name, value in write["arguments"].items():
+        print(f"  {name}:")
+        # The bar marks every line of the content, so it cannot pretend to be our own question.
+        for line in printable(str(value)).split("\n"):
+            print(f"  | {line}")
+    return input("Do this? [y/N] ").strip().lower() in ("y", "yes")
+
+
 async def answer(graph: CompiledStateGraph, question: str) -> None:
-    """Send one question, printing each tool call and then the answer."""
-    config = {"configurable": {"thread_id": "terminal"}}
+    """Send one question, and pause for the user's yes or no whenever the agent wants to write."""
     # Steps restart at 0 for each question. Earlier messages stay, so follow-ups work.
     start = {"messages": [HumanMessage(question)], "steps": 0}
-    async for update in graph.astream(start, config, stream_mode="updates"):
-        for change in update.values():
-            for message in change["messages"]:
+    writes = await run_until_pause(graph, start)
+    while writes:
+        answers = [await asyncio.to_thread(ask_yes_or_no, write) for write in writes]
+        writes = await run_until_pause(graph, Command(resume=answers))
+
+
+async def run_until_pause(
+    graph: CompiledStateGraph, graph_input: dict | Command
+) -> list[dict[str, Any]] | None:
+    """Print each step. Return the writes that need approval, or None when finished."""
+    config = {"configurable": {"thread_id": "terminal"}}
+    writes = None
+    async for update in graph.astream(graph_input, config, stream_mode="updates"):
+        for node, change in update.items():
+            if node == "__interrupt__":
+                writes = change[0].value
+                continue
+            for message in change.get("messages", []):
                 if isinstance(message, AIMessage):
                     for call in message.tool_calls:
                         print(f"  [tool] {call['name']} {call['args']}")
@@ -50,11 +85,15 @@ async def answer(graph: CompiledStateGraph, question: str) -> None:
                         print(f"\n{message.text}\n")
                 elif isinstance(message, ToolMessage) and message.status == "error":
                     print(f"  [tool error] {message.text}")
+    return writes
 
 
 async def chat(access_token: str, question: str | None) -> None:
+    # Not verified here, because it came straight from Cognito. The MCP server does verify it,
+    # and refuses an approval signed for anyone else.
+    user_id = jwt.decode(access_token, options={"verify_signature": False})["sub"]
     async with Client(os.environ["MCP_SERVER_URL"], auth=BearerAuth(access_token)) as client:
-        graph = await build_graph(client, make_model(), InMemorySaver())
+        graph = await build_graph(client, make_model(), InMemorySaver(), user_id)
         if question:
             await answer(graph, question)
             return
@@ -72,8 +111,9 @@ def first_error(error: BaseException) -> BaseException:
 
 def main() -> None:
     load_dotenv()
-    if not os.environ.get("OPENROUTER_API_KEY"):
-        sys.exit("Add OPENROUTER_API_KEY to .env first.")
+    for name in ("OPENROUTER_API_KEY", "APPROVAL_SIGNING_KEY"):
+        if not os.environ.get(name):
+            sys.exit(f"Add {name} to .env first.")
     question = " ".join(sys.argv[1:]) or None
     problem = None
     # "except*" also finds errors that the MCP client has wrapped in a group.
@@ -84,7 +124,10 @@ def main() -> None:
     except* OpenRouterError as errors:
         problem = f"The model request failed: {first_error(errors)}"
     except* httpx2.TransportError:
-        problem = "Lost the connection to the MCP server. Is it running?"
+        problem = (
+            "Lost the connection to the MCP server. Is it running? "
+            "If you had just approved a message, check the channel before sending it again."
+        )
     if problem:
         sys.exit(problem)
 

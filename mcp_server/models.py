@@ -2,6 +2,7 @@
 
 from datetime import date
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -41,3 +42,10 @@ class Template(BaseModel):
 
 class TemplateList(BaseModel):
     templates: list[Template]
+
+
+WriteOutcome = Literal["sent", "already_sent", "unknown"]
+
+
+class WriteResult(BaseModel):
+    status: WriteOutcome

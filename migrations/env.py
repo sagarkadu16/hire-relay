@@ -5,12 +5,14 @@ from logging.config import fileConfig
 from alembic import context
 
 from api.db import database_url, engine
-from api.models import Base
+from api.models import Base as ApiBase
+from mcp_server.db import Base as McpServerBase
 
 if context.config.config_file_name is not None:
     fileConfig(context.config.config_file_name)
 
-target_metadata = Base.metadata
+# One migration history covers both services' tables.
+target_metadata = [ApiBase.metadata, McpServerBase.metadata]
 
 
 def run_migrations_offline() -> None:
