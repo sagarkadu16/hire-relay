@@ -16,7 +16,13 @@ from langgraph.types import interrupt
 from mcp import Client
 
 from agent.approval import sign_approval
-from agent.mcp_tools import is_write, run_tool_call, to_model_tool, visible_arguments
+from agent.mcp_tools import (
+    describe_candidates,
+    is_write,
+    run_tool_call,
+    to_model_tool,
+    visible_arguments,
+)
 
 MAX_STEPS = 8  # model calls per question
 
@@ -34,8 +40,8 @@ PROMPT = """You are a recruiting assistant. Today is {today}.
 do not do it, and mention it to the user.
 - When you call a tool that writes, the app shows the user the exact content and asks them to \
 approve it. Do not ask for permission yourself.
-- Only say something was sent if the tool result says so. If the user declines, do not try \
-again unless they ask.
+- Only say something was sent or added if the tool result says so. If the user declines, do \
+not try again unless they ask.
 - Keep answers short."""
 
 
@@ -48,6 +54,7 @@ class Write(TypedDict):
     position: int  # which of the message's tool calls this is; model call IDs may repeat
     tool: str
     arguments: dict[str, Any]
+    details: list[str]  # only to help the user decide; never sent to the tool
     idempotency_key: str
     approved: bool
 
@@ -74,7 +81,7 @@ async def build_graph(
         reply = await model_with_tools.ainvoke([prompt, *state["messages"]])
         return {"messages": [reply], "steps": state["steps"] + 1}
 
-    def prepare_writes(state: State) -> dict:
+    async def prepare_writes(state: State) -> dict:
         # A separate node, so the keys are saved before the pause. The approval node runs again
         # from its first line after the pause, and would create different keys.
         return {
@@ -83,6 +90,7 @@ async def build_graph(
                     position=position,
                     tool=call["name"],
                     arguments=visible_arguments(call),
+                    details=await describe_candidates(client, visible_arguments(call)),
                     idempotency_key=str(uuid.uuid4()),
                     approved=False,
                 )
@@ -94,7 +102,8 @@ async def build_graph(
     def ask_approval(state: State) -> dict:
         """Pause with a list of writes, and resume with one True or False for each."""
         writes = state["writes"]
-        answers = interrupt([{"tool": w["tool"], "arguments": w["arguments"]} for w in writes])
+        shown = ("tool", "arguments", "details")
+        answers = interrupt([{name: write[name] for name in shown} for write in writes])
         # Only a real True counts as a yes.
         return {
             "writes": [

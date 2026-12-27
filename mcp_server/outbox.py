@@ -69,26 +69,33 @@ async def write_once(
     tool: str,
     arguments: dict[str, Any],
     send: Callable[[], Awaitable[WriteStatus]],
+    was_written: Callable[[], Awaitable[bool]] | None = None,
 ) -> WriteOutcome:
     """Call send() unless this key was used before. send() must never retry.
+
+    was_written() looks in the other service for this key, to settle an unclear result. Leave it
+    out if the service cannot be searched, as with a Slack webhook.
 
     Check the caller and the approval before calling this.
     """
     # Database calls block, so keep them off the event loop.
     saved = await asyncio.to_thread(_reserve, company_id, key, tool, hash_arguments(arguments))
-    if saved is None:
-        status = await send()
+    status = await send() if saved is None else saved
+
+    # Pending means another call is still running, or we crashed halfway. Either way, unclear.
+    unclear = status in (WriteStatus.PENDING, WriteStatus.UNKNOWN)
+    if unclear and was_written is not None and await was_written():
+        status = WriteStatus.SENT
+
+    if status is not saved:
         try:
             await asyncio.to_thread(_finish, company_id, key, status)
         except SQLAlchemyError:
             # The write already happened, so report it. An error here could cause a second one.
-            logger.exception("Outbox row for %s stays pending; the result was %s", tool, status)
-    else:
-        status = saved
+            logger.exception("Could not save that the result of %s was %s", tool, status)
 
     if status is WriteStatus.FAILED:
         raise ToolError(NOT_DONE)
     if status is WriteStatus.SENT:
         return "sent" if saved is None else "already_sent"
-    # Pending means another call is still running, or we crashed halfway. Either way, unknown.
     return "unknown"

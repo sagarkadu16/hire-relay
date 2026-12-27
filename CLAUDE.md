@@ -8,7 +8,7 @@ The full plan is in `mcp-recruiting-assistant-plan.md`. It holds each phase's st
 
 ## Current status
 
-**Phase 6: Google Sheets, in progress.**
+**Phase 7: Saved conversations, login and UI, in progress.**
 
 Open items:
 - I chose to skip the AWS budget alert, so nothing warns about resources left running. Be strict about `cdk destroy` in Phase 11.
@@ -46,7 +46,7 @@ Session 1
 
 Session 2
 - [x] 5. Slack with approval
-- [ ] 6. Google Sheets
+- [x] 6. Google Sheets
 - [ ] 7. Saved conversations, login and UI
 - [ ] 8. Tests and evals
 - [ ] 9. Tracing, audit and limits

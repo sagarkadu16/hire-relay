@@ -4,6 +4,9 @@
 !.env.example
 *.pem
 *service-account*.json
+# Google names its key files after the project, so ignore every JSON file here except ours.
+/*.json
+!/cdk.json
 
 # Python
 .venv/

@@ -48,7 +48,8 @@ def printable(text: str) -> str:
 def ask_yes_or_no(write: dict[str, Any]) -> bool:
     """Show one write exactly as it will be sent. Anything except y or yes means no."""
     print(f"\nApproval needed: {write['tool']}")
-    for name, value in write["arguments"].items():
+    shown = write["arguments"] | ({"candidates": "\n".join(d)} if (d := write["details"]) else {})
+    for name, value in shown.items():
         print(f"  {name}:")
         # The bar marks every line of the content, so it cannot pretend to be our own question.
         for line in printable(str(value)).split("\n"):
@@ -126,7 +127,7 @@ def main() -> None:
     except* httpx2.TransportError:
         problem = (
             "Lost the connection to the MCP server. Is it running? "
-            "If you had just approved a message, check the channel before sending it again."
+            "If you had just approved something, check whether it was done before trying again."
         )
     if problem:
         sys.exit(problem)

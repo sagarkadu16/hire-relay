@@ -34,6 +34,7 @@ from mcp_server.models import (
     WriteResult,
 )
 from mcp_server.outbox import write_once
+from mcp_server.sheets import add_rows, has_key
 from mcp_server.slack import post_message
 
 load_dotenv()
@@ -97,7 +98,10 @@ async def get_candidate(
     Use this when you need details that search_candidates leaves out. If you only know a name,
     find the ID with search_candidates first. Never guess an ID.
     """
-    company_id = current_caller().company_id
+    return await fetch_candidate(candidate_id, current_caller().company_id)
+
+
+async def fetch_candidate(candidate_id: int, company_id: str) -> CandidateDetail:
     try:
         row = await api_get(f"/candidates/{candidate_id}", company_id)
     except httpx2.HTTPStatusError as error:
@@ -134,11 +138,13 @@ ApprovalToken = Annotated[
 ]
 
 
-@mcp.tool(
-    annotations=ToolAnnotations(
-        read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True
-    )
+# Writes that only add something, and that are safe to repeat with the same key.
+ADDS_ONCE = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True
 )
+
+
+@mcp.tool(annotations=ADDS_ONCE)
 async def send_slack_message(
     text: Annotated[
         str, Field(min_length=1, max_length=3000, description="The final message, word for word.")
@@ -158,6 +164,52 @@ async def send_slack_message(
     require_approval(approval_token, caller.user_id, tool, arguments, idempotency_key)
     status = await write_once(
         caller.company_id, idempotency_key, tool, arguments, lambda: post_message(text)
+    )
+    return WriteResult(status=status)
+
+
+@mcp.tool(annotations=ADDS_ONCE)
+async def add_to_tracking_sheet(
+    candidate_ids: Annotated[
+        list[Annotated[int, Field(ge=1, le=2_147_483_647)]],
+        Field(min_length=1, max_length=20, description="IDs returned by search_candidates."),
+    ],
+    idempotency_key: IdempotencyKey,
+    approval_token: ApprovalToken,
+) -> WriteResult:
+    """Add candidates to the tracking sheet, one row each.
+
+    Give only IDs, each one once. Names, job titles and dates are looked up for you. The user is
+    shown the candidates and must approve them first, so do not ask for permission yourself. The
+    status "sent" means the rows were added, and "already_sent" means they were added earlier.
+    "unknown" means Google did not confirm it: tell the user to check the sheet, and do not add
+    them again.
+    """
+    caller = require_writer()
+    tool, arguments = "add_to_tracking_sheet", {"candidate_ids": candidate_ids}
+    require_approval(approval_token, caller.user_id, tool, arguments, idempotency_key)
+    if len(set(candidate_ids)) != len(candidate_ids):
+        raise ToolError("The same ID appears twice. Nothing was written. Give each ID once.")
+
+    # Look everyone up before writing, so one wrong ID means that nothing is added.
+    people = [await fetch_candidate(id_, caller.company_id) for id_ in candidate_ids]
+    rows = [
+        [
+            person.id,
+            person.name,
+            person.job_title,
+            person.placed_date.isoformat() if person.placed_date else "",
+            idempotency_key,
+        ]
+        for person in people
+    ]
+    status = await write_once(
+        caller.company_id,
+        idempotency_key,
+        tool,
+        arguments,
+        lambda: add_rows(rows),
+        lambda: has_key(idempotency_key),
     )
     return WriteResult(status=status)
 

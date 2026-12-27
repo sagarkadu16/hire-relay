@@ -19,6 +19,8 @@ from mcp_server import api_client
 from mcp_server.models import CandidateStatus
 from mcp_server.server import mcp
 
+WRITE_TOOLS = {"send_slack_message", "add_to_tracking_sheet"}
+
 PRIYA = {
     "id": 1,
     "name": "Priya Nair",
@@ -73,7 +75,7 @@ async def call(tool, **arguments):
 async def test_read_tools_are_marked_and_take_no_secrets():
     async with Client(mcp) as client:
         listed = (await client.list_tools()).tools
-    tools = [tool for tool in listed if tool.name != "send_slack_message"]
+    tools = [tool for tool in listed if tool.name not in WRITE_TOOLS]
     inputs = {tool.name: set(tool.input_schema["properties"]) for tool in tools}
     assert inputs == {
         "search_candidates": {"status", "placed_within_days", "limit"},

@@ -38,6 +38,24 @@ def visible_arguments(call: ToolCall) -> dict[str, Any]:
     return {name: v for name, v in call["args"].items() if name not in HIDDEN_ARGUMENTS}
 
 
+async def describe_candidates(client: Client, arguments: dict[str, Any]) -> list[str]:
+    """Names for any candidate IDs in a write, because a person cannot judge bare numbers.
+
+    They come from the server and not from the model, which could give a wrong name.
+    """
+    ids = arguments.get("candidate_ids")
+    lines = []
+    for candidate_id in ids if isinstance(ids, list) else []:
+        result = await client.call_tool("get_candidate", {"candidate_id": candidate_id})
+        if result.is_error:
+            lines.append(f"{candidate_id}: could not be looked up")
+        else:
+            person = result.structured_content
+            placed = person["placed_date"] or "not placed"
+            lines.append(f"{candidate_id}: {person['name']}, {person['job_title']}, {placed}")
+    return lines
+
+
 async def run_tool_call(
     client: Client, call: ToolCall, hidden: dict[str, str] | None = None
 ) -> ToolMessage:

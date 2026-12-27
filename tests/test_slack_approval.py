@@ -5,13 +5,10 @@ Needs Postgres from "docker compose up". Uses its own database, recruiting_test.
 
 import asyncio
 import functools
-import subprocess
-import sys
 import time
 
 import httpx2
 import jwt
-import psycopg
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
@@ -30,37 +27,13 @@ from agent.approval import sign_approval
 from agent.graph import build_graph
 from mcp_server import outbox, slack
 from mcp_server.auth import READ_SCOPE, WRITE_SCOPE
-from mcp_server.db import OutboxEntry, SessionLocal, engine
+from mcp_server.db import OutboxEntry, SessionLocal
 from mcp_server.server import mcp
 from tests.test_agent import ScriptedModel
 
 TOOL = "send_slack_message"
 TEXT = "Priya started on Monday."
 CONFIG = {"configurable": {"thread_id": "1"}}
-
-
-@pytest.fixture(scope="module")
-def database():
-    """A new database built by the real migrations, and removed afterwards."""
-    url = engine.url
-    assert url.database == "recruiting_test"
-    admin = psycopg.connect(
-        host=url.host,
-        port=url.port,
-        user=url.username,
-        password=url.password,
-        dbname="postgres",
-        autocommit=True,
-    )
-    with admin:
-        admin.execute("DROP DATABASE IF EXISTS recruiting_test WITH (FORCE)")
-        admin.execute("CREATE DATABASE recruiting_test")
-        # A separate process, because Alembic changes this one's logging settings.
-        for command in (["upgrade", "head"], ["check"]):
-            subprocess.run([sys.executable, "-m", "alembic", *command], check=True)
-        yield
-        engine.dispose()
-        admin.execute("DROP DATABASE recruiting_test WITH (FORCE)")
 
 
 class FakeSlack:
@@ -295,7 +268,9 @@ async def test_agent_waits_then_posts_the_approved_text(fake_slack):
     text = 'Welcome Priya 🎉\n["not", "a list"]'
     model = ScriptedModel(wants_to_send(text), AIMessage("Sent."))
     [paused] = await run_agent(model)
-    assert paused["__interrupt__"][0].value == [{"tool": TOOL, "arguments": {"text": text}}]
+    assert paused["__interrupt__"][0].value == [
+        {"tool": TOOL, "arguments": {"text": text}, "details": []}
+    ]
     assert fake_slack.posts == []
     assert saved_statuses() == []
 
