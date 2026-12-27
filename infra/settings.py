@@ -1,0 +1,17 @@
+"""Keys that only you have. infra.set_secrets copies them from .env to AWS."""
+
+WEB_SETTINGS = [
+    "OPENROUTER_API_KEY",
+    "OPENROUTER_MODEL",
+    "LANGFUSE_PUBLIC_KEY",
+    "LANGFUSE_SECRET_KEY",
+    "LANGFUSE_BASE_URL",
+]
+MCP_SETTINGS = [
+    "SLACK_WEBHOOK_URL",
+    "GOOGLE_SERVICE_ACCOUNT_JSON",
+    "TRACKING_SHEET_ID",
+    "LANGFUSE_PUBLIC_KEY",
+    "LANGFUSE_SECRET_KEY",
+    "LANGFUSE_BASE_URL",
+]

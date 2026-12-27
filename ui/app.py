@@ -8,7 +8,7 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs
 
 import httpx2
 import streamlit as st
@@ -17,7 +17,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from agent.login import REDIRECT_URI, authorize_url, logout_url
+from agent.login import PUBLIC_URL, authorize_url, logout_url
 from shared.tracing import start_tracing
 from ui import sessions
 
@@ -25,7 +25,7 @@ load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-HOME_URL = REDIRECT_URI.removesuffix(urlsplit(REDIRECT_URI).path) + "/"
+HOME_URL = f"{PUBLIC_URL}/"
 SESSION_COOKIE = "session"
 LOGIN_COOKIE = "login_state"
 # httponly: scripts in the page cannot read it. lax: other sites cannot use it to post to us.

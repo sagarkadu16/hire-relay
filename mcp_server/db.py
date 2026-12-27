@@ -19,8 +19,8 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 load_dotenv()
 
-# Repeated from the API on purpose: the two services deploy separately, and each will get its
-# own database user in Phase 11.
+# Repeated from the API on purpose: the two services deploy separately, and each has its
+# own database user on AWS.
 engine = create_engine(
     URL.create(
         "postgresql+psycopg",

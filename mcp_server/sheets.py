@@ -1,6 +1,7 @@
 """Adds rows to one Google Sheet, as a service account that can open only what we share with it."""
 
 import asyncio
+import json
 import logging
 import os
 from collections.abc import Sequence
@@ -18,7 +19,9 @@ load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-KEY_FILE = os.environ["GOOGLE_SERVICE_ACCOUNT_FILE"]
+# The key itself on AWS, where secrets arrive as settings. A path to the key file elsewhere.
+KEY_JSON = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON")
+KEY_FILE = None if KEY_JSON else os.environ["GOOGLE_SERVICE_ACCOUNT_FILE"]
 SHEET_ID = os.environ["TRACKING_SHEET_ID"]
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]  # not Drive, which we do not need
 TIMEOUT_SECONDS = 10
@@ -29,12 +32,16 @@ KEY_COLUMN = 5
 Row = Sequence[str | int]
 
 # OSError covers a missing key file, a sheet that is not shared with us, and network errors.
-GOOGLE_ERRORS = (GSpreadException, GoogleAuthError, OSError)
+# ValueError covers a key that is not valid.
+GOOGLE_ERRORS = (GSpreadException, GoogleAuthError, OSError, ValueError)
 
 
 def _open() -> gspread.Worksheet:
     # A new client each time, because its connection is not safe to share between threads.
-    client = gspread.service_account(filename=KEY_FILE, scopes=SCOPES)
+    if KEY_JSON:
+        client = gspread.service_account_from_dict(json.loads(KEY_JSON), scopes=SCOPES)
+    else:
+        client = gspread.service_account(filename=KEY_FILE, scopes=SCOPES)
     client.set_timeout(TIMEOUT_SECONDS)
     return client.open_by_key(SHEET_ID).sheet1
 

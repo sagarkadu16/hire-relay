@@ -1,0 +1,52 @@
+name: Deploy
+
+# Started by hand, because the AWS setup exists only while it is being shown.
+on:
+  workflow_dispatch:
+    inputs:
+      rollback_to:
+        description: Commit to go back to. Leave empty to release the newest code.
+        required: false
+
+permissions:
+  contents: read
+
+# Never two releases at once, and never stop one halfway.
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    if: inputs.rollback_to == ''
+    uses: ./.github/workflows/checks.yml
+
+  release:
+    needs: checks
+    # A rollback skips the checks, because that code already passed them.
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (needs.checks.result == 'success' || inputs.rollback_to != '')
+    runs-on: ubuntu-24.04-arm # the containers on AWS are ARM too
+    timeout-minutes: 60
+    environment: production # AWS trusts only this environment. Set yourself as its reviewer.
+    permissions:
+      contents: read
+      id-token: write # lets the job prove to AWS which repository it is
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ap-southeast-2
+      - name: Release
+        if: inputs.rollback_to == ''
+        run: |
+          python3 -m infra.release push
+          python3 -m infra.release deploy
+      - name: Roll back
+        if: inputs.rollback_to != ''
+        env: # not placed in the command itself, where it could run as code
+          COMMIT: ${{ inputs.rollback_to }}
+        run: python3 -m infra.release rollback "$COMMIT"

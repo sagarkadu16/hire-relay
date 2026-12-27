@@ -16,7 +16,8 @@ Open items:
 - Phase 10: I have not yet signed in through the Docker version. The commits are not pushed, so GitHub Actions has not run.
 - Phase 7: I have not yet tried restarting the web app while an approval is waiting.
 - I chose to skip the AWS budget alert, so nothing warns about resources left running. Be strict about `cdk destroy` in Phase 11.
-- The Cognito resource server's identifier must equal the MCP server's URL exactly, so it must change when Phase 11 gives the server a new address.
+- The Cognito resource server's identifier must equal `MCP_SERVER_URL` exactly. AWS has its own identifier and app client (in `infra/app_stack.py`), separate from the local ones. `MCP_CONNECT_URL` holds the address where the server is really reached.
+- Phase 11: the code is written and tested without AWS, but nothing is deployed. The steps are in `README.md` under "Run it on AWS". Still to prove: WebSockets through CloudFront, Cognito accepting the new identifier, the demo sentence on the public address, that the MCP server and database are not reachable from the internet, and a rollback.
 - The AWS account is my own. It is an organization member account with service control policies, which may block some services. It also holds `Setuhaul` stacks: do not touch those or the shared `CDKToolkit` stack.
 
 Update this line, and tick the phase below, when I pass a phase and say "next".

@@ -18,7 +18,9 @@ from dotenv import load_dotenv
 from mcp import Client
 from mcp.client.oauth import BearerAuth
 
-REDIRECT_URI = "http://localhost:8765/callback"
+# Where people open the web app. Cognito only sends the browser back to addresses it knows.
+PUBLIC_URL = os.environ.get("PUBLIC_URL", "http://localhost:8765")
+REDIRECT_URI = f"{PUBLIC_URL}/callback"
 LOGIN_TIMEOUT_SECONDS = 300
 
 

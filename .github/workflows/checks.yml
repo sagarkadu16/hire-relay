@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call: # the deploy workflow runs these first
   schedule:
     - cron: "0 6 * * 1" # weekly, because new vulnerabilities appear in old code
 
@@ -37,7 +38,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with: { version: "${{ env.UV_VERSION }}" }
-      - run: uv sync --locked
+      - run: uv sync --locked --all-groups # includes the CDK, to check the AWS templates
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest -q

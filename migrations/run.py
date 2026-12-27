@@ -10,6 +10,7 @@ from alembic import command
 from alembic.config import Config
 
 from agent.conversations import saved_state
+from migrations.users import create_service_users
 
 
 async def create_conversation_tables() -> None:
@@ -21,4 +22,5 @@ async def create_conversation_tables() -> None:
 if __name__ == "__main__":
     command.upgrade(Config("alembic.ini"), "head")
     asyncio.run(create_conversation_tables())
+    create_service_users()
     print("The database is ready.")
