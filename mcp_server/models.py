@@ -4,7 +4,13 @@ from datetime import date
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel as PydanticModel
+from pydantic import ConfigDict, Field
+
+
+class BaseModel(PydanticModel):
+    # Otherwise an error message quotes the bad record, and personal details end up in the logs.
+    model_config = ConfigDict(hide_input_in_errors=True)
 
 
 class CandidateStatus(StrEnum):

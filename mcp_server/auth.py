@@ -14,6 +14,8 @@ from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.mcpserver.exceptions import ToolError
 
+from mcp_server.limits import check_rate
+
 logger = logging.getLogger(__name__)
 
 load_dotenv()
@@ -80,11 +82,15 @@ class Caller:
 
 
 def current_caller() -> Caller:
-    """The signed-in user behind this request, taken only from their verified token."""
+    """The signed-in user behind this request, taken only from their verified token.
+
+    Every tool calls this once, so it also counts the call towards the user's limit.
+    """
     token = get_access_token()
     if token is None or token.subject is None:
         # Only possible without HTTP login, for example over stdio.
         raise ToolError("Sign-in is required. Connect to this server over HTTP.")
+    check_rate(token.subject)
 
     groups = (token.claims or {}).get("cognito:groups", [])
     companies = [
@@ -106,9 +112,9 @@ def current_caller() -> Caller:
     )
 
 
-def require_writer() -> Caller:
-    """Every write tool calls this first."""
-    caller = current_caller()
+def require_writer(caller: Caller | None = None) -> Caller:
+    """Every write tool calls this before doing anything else."""
+    caller = caller or current_caller()
     if not caller.can_write:
         raise ToolError("This user may only read. Tell them a recruiter must do this.")
     return caller

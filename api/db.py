@@ -23,7 +23,8 @@ def database_url() -> URL:
 
 
 # pool_pre_ping replaces connections that died, for example after a Postgres restart.
-engine = create_engine(database_url(), pool_pre_ping=True)
+# hide_parameters keeps values out of database error messages, which get logged.
+engine = create_engine(database_url(), pool_pre_ping=True, hide_parameters=True)
 SessionLocal = sessionmaker(engine)
 
 

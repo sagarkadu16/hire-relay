@@ -9,6 +9,8 @@ import httpx2
 from dotenv import load_dotenv
 from mcp.server.mcpserver.exceptions import ToolError
 
+from shared.tracing import tracer
+
 load_dotenv()
 
 logger = logging.getLogger(__name__)
@@ -27,6 +29,7 @@ UNAVAILABLE = (
 )
 
 
+@tracer.start_as_current_span("recruiting API")
 async def api_get(path: str, company_id: str, params: dict[str, Any] | None = None) -> Any:
     """GET a path and return its JSON. Retrying is safe because a read changes nothing.
 

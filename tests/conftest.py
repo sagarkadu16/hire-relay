@@ -18,6 +18,16 @@ os.environ["SLACK_WEBHOOK_URL"] = "https://slack.invalid/secret-path"
 os.environ["POSTGRES_DB"] = "recruiting_test"
 os.environ["GOOGLE_SERVICE_ACCOUNT_FILE"] = "/nonexistent/key.json"
 os.environ["TRACKING_SHEET_ID"] = "test-sheet"
+# Empty values also win over .env, so tests never send traces.
+os.environ["LANGFUSE_PUBLIC_KEY"] = os.environ["LANGFUSE_SECRET_KEY"] = ""
+
+
+@pytest.fixture(autouse=True)
+def fresh_rate_limit():
+    """Tests share a few pretend users, who would otherwise reach the limit together."""
+    from mcp_server import limits
+
+    limits._calls.clear()
 
 
 @pytest.fixture(scope="session")

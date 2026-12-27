@@ -12,7 +12,7 @@ from typing import Any
 import httpx2
 import jwt
 from dotenv import load_dotenv
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from langchain_openrouter import ChatOpenRouter
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph.state import CompiledStateGraph
@@ -21,7 +21,7 @@ from mcp import Client
 from mcp.client.oauth import AuthorizationRequiredError, BearerAuth
 from openrouter.errors import OpenRouterError
 
-from agent.graph import build_graph
+from agent.graph import build_graph, new_question
 from agent.login import login
 
 DEFAULT_MODEL = "anthropic/claude-sonnet-5.6"
@@ -59,9 +59,7 @@ def ask_yes_or_no(write: dict[str, Any]) -> bool:
 
 async def answer(graph: CompiledStateGraph, question: str) -> None:
     """Send one question, and pause for the user's yes or no whenever the agent wants to write."""
-    # Steps restart at 0 for each question. Earlier messages stay, so follow-ups work.
-    start = {"messages": [HumanMessage(question)], "steps": 0}
-    writes = await run_until_pause(graph, start)
+    writes = await run_until_pause(graph, new_question(question))
     while writes:
         answers = [await asyncio.to_thread(ask_yes_or_no, write) for write in writes]
         writes = await run_until_pause(graph, Command(resume=answers))

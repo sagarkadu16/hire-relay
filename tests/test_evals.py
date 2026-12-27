@@ -96,14 +96,14 @@ fakes.install()
 case = next(c for c in CASES if c.name == "exact message")
 
 budget = run.Budget(limit=100)
-[result] = asyncio.run(run.run_all([case], 1, Model(0.25), budget))
+[result] = asyncio.run(run.run_all([case], 1, Model(0.01), budget))
 assert result.status == "passed", result
-assert result.cost == budget.spent == 0.5
+assert result.cost == budget.spent == 0.02
 
-budget = run.Budget(limit=1)
-results = asyncio.run(run.run_all([case], 20, Model(0.25), budget))
+budget = run.Budget(limit=0.04)
+results = asyncio.run(run.run_all([case], 20, Model(0.01), budget))
 assert any(r.status == "skipped" for r in results)
-assert budget.spent <= 1 + run.AT_ONCE * 0.5
+assert budget.spent <= 0.04 + run.AT_ONCE * 0.02 + 1e-9
 
 budget = run.Budget(limit=100)
 results = asyncio.run(run.run_all([case], 20, Model(None), budget))

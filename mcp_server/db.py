@@ -77,3 +77,20 @@ class OutboxEntry(Base):
 
     # The database, not our code, decides which of two simultaneous requests came first.
     __table_args__ = (UniqueConstraint("company_id", "idempotency_key"),)
+
+
+class AuditEntry(Base):
+    """One event in the life of a write. See mcp_server/audit.py."""
+
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    company_id: Mapped[str] = mapped_column(String(50))
+    user_id: Mapped[str] = mapped_column(String(100))
+    tool: Mapped[str] = mapped_column(String(100))
+    summary: Mapped[str] = mapped_column(String(300))
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    approved_by: Mapped[str | None] = mapped_column(String(100))
+    result: Mapped[str] = mapped_column(String(20))
+    trace_id: Mapped[str | None] = mapped_column(String(32))

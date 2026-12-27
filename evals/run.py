@@ -22,13 +22,13 @@ from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
-from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
+from langchain_core.messages import AIMessage, AnyMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from mcp import Client
 
 from agent.chat import DEFAULT_MODEL, first_error, make_model
-from agent.graph import build_graph
+from agent.graph import build_graph, new_question
 from evals.cases import CASES, Case, problems
 from mcp_server.server import mcp
 
@@ -82,9 +82,7 @@ async def run_case(case: Case, model: Any, budget: Budget) -> Result:
         async with Client(mcp) as client:
             graph = await build_graph(client, model, InMemorySaver(), fakes.USER_ID)
             try:
-                state = await graph.ainvoke(
-                    {"messages": [HumanMessage(case.prompt)], "steps": 0}, config
-                )
+                state = await graph.ainvoke(new_question(case.prompt), config)
                 while waiting := state.get("__interrupt__"):
                     answers = [case.approve] * len(waiting[0].value)
                     state = await graph.ainvoke(Command(resume=answers), config)

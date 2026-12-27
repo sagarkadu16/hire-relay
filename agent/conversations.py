@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import jwt
-from langchain_core.messages import AnyMessage, HumanMessage
+from langchain_core.messages import AnyMessage
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
@@ -20,7 +20,8 @@ from mcp.client.oauth import BearerAuth
 
 from agent.chat import make_model
 from agent.db import check_owner, engine
-from agent.graph import build_graph
+from agent.graph import build_graph, new_question
+from shared.tracing import tracer
 
 
 class ConversationBusy(Exception):
@@ -66,7 +67,12 @@ async def _open(
     # A new MCP client each time, so it can never carry another user's token.
     async with saved_state() as checkpointer, connect(access_token) as client:
         graph = await build_graph(client, make_model(), checkpointer, user_id)
-        yield graph, {"configurable": {"thread_id": conversation_id}}
+        # One trace for everything done here. The conversation ID connects a question's trace to
+        # the trace of its approval, which can be much later.
+        with tracer.start_as_current_span("chat") as span:
+            span.set_attribute("langfuse.session.id", conversation_id)
+            span.set_attribute("langfuse.user.id", user_id)
+            yield graph, {"configurable": {"thread_id": conversation_id}}
 
 
 async def _view(graph: CompiledStateGraph, config: dict[str, Any]) -> View:
@@ -95,7 +101,7 @@ async def ask(access_token: str, conversation_id: str, question: str) -> View:
     async with _open(access_token, conversation_id) as (graph, config):
         if (await graph.aget_state(config)).next:
             raise ConversationBusy
-        return await _run(graph, {"messages": [HumanMessage(question)], "steps": 0}, config)
+        return await _run(graph, new_question(question), config)
 
 
 async def decide(

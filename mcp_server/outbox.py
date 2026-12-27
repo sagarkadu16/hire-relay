@@ -17,6 +17,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from mcp_server.approval import hash_arguments
 from mcp_server.db import OutboxEntry, SessionLocal, WriteStatus
 from mcp_server.models import WriteOutcome
+from shared.tracing import tracer
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +81,13 @@ async def write_once(
     """
     # Database calls block, so keep them off the event loop.
     saved = await asyncio.to_thread(_reserve, company_id, key, tool, hash_arguments(arguments))
-    status = await send() if saved is None else saved
+    if saved is None:
+        with tracer.start_as_current_span("external write") as span:
+            span.set_attribute("gen_ai.tool.name", tool)
+            status = await send()
+            span.set_attribute("recruiting.result", status)
+    else:
+        status = saved
 
     # Pending means another call is still running, or we crashed halfway. Either way, unclear.
     unclear = status in (WriteStatus.PENDING, WriteStatus.UNKNOWN)

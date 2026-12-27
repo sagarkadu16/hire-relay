@@ -18,6 +18,7 @@ from pydantic import Field
 
 from mcp_server.api_client import api_get
 from mcp_server.approval import require_approval
+from mcp_server.audit import audited
 from mcp_server.auth import (
     READ_SCOPE,
     SERVER_URL,
@@ -36,6 +37,7 @@ from mcp_server.models import (
 from mcp_server.outbox import write_once
 from mcp_server.sheets import add_rows, has_key
 from mcp_server.slack import post_message
+from shared.tracing import start_tracing
 
 load_dotenv()
 
@@ -159,13 +161,16 @@ async def send_slack_message(
     "sent" means it was posted, and "already_sent" means it was posted earlier. "unknown" means
     Slack did not confirm it: tell the user to check the channel, and do not send it again.
     """
-    caller = require_writer()
+    caller = current_caller()
     tool, arguments = "send_slack_message", {"text": text}
-    require_approval(approval_token, caller.user_id, tool, arguments, idempotency_key)
-    status = await write_once(
-        caller.company_id, idempotency_key, tool, arguments, lambda: post_message(text)
-    )
-    return WriteResult(status=status)
+    async with audited(caller, tool, f"{len(text)} characters", idempotency_key) as audit:
+        require_writer(caller)
+        require_approval(approval_token, caller.user_id, tool, arguments, idempotency_key)
+        await audit.approved(caller.user_id)
+        audit.result = await write_once(
+            caller.company_id, idempotency_key, tool, arguments, lambda: post_message(text)
+        )
+    return WriteResult(status=audit.result)
 
 
 @mcp.tool(annotations=ADDS_ONCE)
@@ -185,33 +190,36 @@ async def add_to_tracking_sheet(
     "unknown" means Google did not confirm it: tell the user to check the sheet, and do not add
     them again.
     """
-    caller = require_writer()
+    caller = current_caller()
     tool, arguments = "add_to_tracking_sheet", {"candidate_ids": candidate_ids}
-    require_approval(approval_token, caller.user_id, tool, arguments, idempotency_key)
-    if len(set(candidate_ids)) != len(candidate_ids):
-        raise ToolError("The same ID appears twice. Nothing was written. Give each ID once.")
+    async with audited(caller, tool, f"candidates {candidate_ids}", idempotency_key) as audit:
+        require_writer(caller)
+        require_approval(approval_token, caller.user_id, tool, arguments, idempotency_key)
+        await audit.approved(caller.user_id)
+        if len(set(candidate_ids)) != len(candidate_ids):
+            raise ToolError("The same ID appears twice. Nothing was written. Give each ID once.")
 
-    # Look everyone up before writing, so one wrong ID means that nothing is added.
-    people = [await fetch_candidate(id_, caller.company_id) for id_ in candidate_ids]
-    rows = [
-        [
-            person.id,
-            person.name,
-            person.job_title,
-            person.placed_date.isoformat() if person.placed_date else "",
-            idempotency_key,
+        # Look everyone up before writing, so one wrong ID means that nothing is added.
+        people = [await fetch_candidate(id_, caller.company_id) for id_ in candidate_ids]
+        rows = [
+            [
+                person.id,
+                person.name,
+                person.job_title,
+                person.placed_date.isoformat() if person.placed_date else "",
+                idempotency_key,
+            ]
+            for person in people
         ]
-        for person in people
-    ]
-    status = await write_once(
-        caller.company_id,
-        idempotency_key,
-        tool,
-        arguments,
-        lambda: add_rows(rows),
-        lambda: has_key(idempotency_key),
-    )
-    return WriteResult(status=status)
+        audit.result = await write_once(
+            caller.company_id,
+            idempotency_key,
+            tool,
+            arguments,
+            lambda: add_rows(rows),
+            lambda: has_key(idempotency_key),
+        )
+    return WriteResult(status=audit.result)
 
 
 @mcp.resource("recruiting://statuses", mime_type="application/json")
@@ -221,6 +229,7 @@ def candidate_statuses() -> list[str]:
 
 
 if __name__ == "__main__":
+    start_tracing("mcp-server")
     address = urlsplit(SERVER_URL)
     mcp.run(
         transport="streamable-http",

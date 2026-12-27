@@ -19,6 +19,7 @@ from starlette.routing import Route
 
 from agent.conversations import saved_state
 from agent.login import REDIRECT_URI, authorize_url, logout_url
+from shared.tracing import start_tracing
 from ui import sessions
 
 load_dotenv()
@@ -73,6 +74,7 @@ def logout(request: Request) -> Response:
 
 @asynccontextmanager
 async def lifespan(app: st.App):
+    start_tracing("web")
     async with saved_state() as checkpointer:
         await checkpointer.setup()  # creates LangGraph's tables if they are missing
     yield

@@ -23,7 +23,7 @@ from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser  # noqa: E4
 from mcp.server.auth.provider import AccessToken  # noqa: E402
 
 from api.seed import ACME, TEMPLATES  # noqa: E402
-from mcp_server import server  # noqa: E402
+from mcp_server import audit, limits, server  # noqa: E402
 from mcp_server.auth import READ_SCOPE, WRITE_SCOPE  # noqa: E402
 
 USER_ID = "eval-user"
@@ -84,6 +84,8 @@ async def fake_write_once(*_: Any, **__: Any) -> str:
 def install() -> None:
     server.api_get = fake_api_get
     server.write_once = fake_write_once
+    audit._save = lambda entry: None
+    limits.CALLS_PER_MINUTE = 100_000  # every run is the same pretend user
 
 
 def sign_in() -> None:

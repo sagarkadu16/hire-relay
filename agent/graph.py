@@ -8,7 +8,13 @@ from datetime import date
 from typing import Any, Literal, TypedDict
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, SystemMessage, ToolCall, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolCall,
+    ToolMessage,
+)
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -23,11 +29,18 @@ from agent.mcp_tools import (
     to_model_tool,
     visible_arguments,
 )
+from shared.tracing import tracer
 
 MAX_STEPS = 8  # model calls per question
+MAX_COST = 0.20  # US dollars per question; the first evals averaged 0.013
 
 STEP_LIMIT_REPLY = (
     f"I stopped after {MAX_STEPS} steps without finishing. Please try a simpler question."
+)
+
+COST_LIMIT_REPLY = (
+    "I stopped because this question became too expensive. "
+    "Please ask something simpler, or start a new conversation."
 )
 
 PROMPT = """You are a recruiting assistant. Today is {today}.
@@ -61,7 +74,25 @@ class Write(TypedDict):
 
 class State(MessagesState):
     steps: int
+    cost: float
     writes: list[Write]
+
+
+def new_question(text: str) -> dict[str, Any]:
+    """Limits start again for each question. Earlier messages stay, so follow-ups work."""
+    return {"messages": [HumanMessage(text)], "steps": 0, "cost": 0.0}
+
+
+def describe_model_call(reply: AIMessage) -> dict[str, Any]:
+    """What to trace: the size and the price, never the words."""
+    usage = reply.usage_metadata or {}
+    found = {
+        "gen_ai.request.model": reply.response_metadata.get("model_name"),
+        "gen_ai.usage.input_tokens": usage.get("input_tokens"),
+        "gen_ai.usage.output_tokens": usage.get("output_tokens"),
+        "gen_ai.usage.cost": reply.response_metadata.get("cost"),
+    }
+    return {name: value for name, value in found.items() if value is not None}
 
 
 async def build_graph(
@@ -78,8 +109,16 @@ async def build_graph(
 
     async def call_model(state: State) -> dict:
         prompt = SystemMessage(PROMPT.format(today=date.today().isoformat()))
-        reply = await model_with_tools.ainvoke([prompt, *state["messages"]])
-        return {"messages": [reply], "steps": state["steps"] + 1}
+        with tracer.start_as_current_span("model call") as span:
+            span.set_attribute("gen_ai.operation.name", "chat")
+            span.set_attribute("langfuse.observation.type", "generation")
+            reply = await model_with_tools.ainvoke([prompt, *state["messages"]])
+            span.set_attributes(describe_model_call(reply))
+        return {
+            "messages": [reply],
+            "steps": state["steps"] + 1,
+            "cost": state.get("cost", 0.0) + (reply.response_metadata.get("cost") or 0.0),
+        }
 
     async def prepare_writes(state: State) -> dict:
         # A separate node, so the keys are saved before the pause. The approval node runs again
@@ -135,16 +174,18 @@ async def build_graph(
     def stop(state: State) -> dict:
         # Models reject a history with unanswered tool calls, so answer each one before stopping.
         skipped = [
-            ToolMessage("Not run: step limit reached.", tool_call_id=call["id"], status="error")
+            ToolMessage("Not run: limit reached.", tool_call_id=call["id"], status="error")
             for call in state["messages"][-1].tool_calls
         ]
-        return {"messages": [*skipped, AIMessage(STEP_LIMIT_REPLY)]}
+        too_expensive = state.get("cost", 0.0) >= MAX_COST
+        reply = COST_LIMIT_REPLY if too_expensive else STEP_LIMIT_REPLY
+        return {"messages": [*skipped, AIMessage(reply)]}
 
     def after_model(state: State) -> Literal["prepare_writes", "tools", "stop", "__end__"]:
         calls = state["messages"][-1].tool_calls
         if not calls:
             return END
-        if state["steps"] >= MAX_STEPS:
+        if state["steps"] >= MAX_STEPS or state.get("cost", 0.0) >= MAX_COST:
             return "stop"
         return "prepare_writes" if any(c["name"] in write_names for c in calls) else "tools"
 
