@@ -8,9 +8,12 @@ The full plan is in `mcp-recruiting-assistant-plan.md`. It holds each phase's st
 
 ## Current status
 
-**Phase 8: Tests and evals, in progress.**
+**Phase 9: Tracing, audit and limits, in progress.**
 
 Open items:
+- Phase 8 is built, but the full eval run (`uv run python -m evals.run`, about $0.80) is not done. Only the 3-question pilot has run. Tick the phase after recording the real numbers.
+- I moved all interview questions to the very end, after Phase 12. Still to ask: Phase 7 onwards, plus a repeat of the Phase 5 and 6 ones I needed help with (Slack timeout, why Sheets can recover).
+- Phase 7: I have not yet tried restarting the web app while an approval is waiting.
 - I chose to skip the AWS budget alert, so nothing warns about resources left running. Be strict about `cdk destroy` in Phase 11.
 - The Cognito resource server's identifier must equal the MCP server's URL exactly, so it must change when Phase 11 gives the server a new address.
 - The AWS account is my own. It is an organization member account with service control policies, which may block some services. It also holds `Setuhaul` stacks: do not touch those or the shared `CDKToolkit` stack.
