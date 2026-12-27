@@ -1,0 +1,14 @@
+# Ignore everything, then allow only what the images need. New files, such as keys, stay out.
+*
+!pyproject.toml
+!uv.lock
+!alembic.ini
+!.streamlit/config.toml
+!agent/**
+!api/**
+!mcp_server/**
+!migrations/**
+!shared/**
+!ui/**
+**/__pycache__
+**/.env*

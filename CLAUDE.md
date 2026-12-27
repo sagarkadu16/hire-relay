@@ -8,11 +8,12 @@ The full plan is in `mcp-recruiting-assistant-plan.md`. It holds each phase's st
 
 ## Current status
 
-**Phase 10: Packaging and checks, in progress.**
+**Phase 11: Deploy to AWS, in progress.**
 
 Open items:
 - Evals: 19 of 20 passed (95%), one run each instead of the planned three, $0.20. The miss was the demo sentence: the model asked which check-in template to use.
 - I moved all interview questions to the very end, after Phase 12. Still to ask: Phase 7 onwards, plus a repeat of the Phase 5 and 6 ones I needed help with (Slack timeout, why Sheets can recover).
+- Phase 10: I have not yet signed in through the Docker version. The commits are not pushed, so GitHub Actions has not run.
 - Phase 7: I have not yet tried restarting the web app while an approval is waiting.
 - I chose to skip the AWS budget alert, so nothing warns about resources left running. Be strict about `cdk destroy` in Phase 11.
 - The Cognito resource server's identifier must equal the MCP server's URL exactly, so it must change when Phase 11 gives the server a new address.
@@ -53,7 +54,7 @@ Session 2
 - [x] 7. Saved conversations, login and UI
 - [x] 8. Tests and evals (19 of 20 passed, one run each)
 - [x] 9. Tracing, audit and limits
-- [ ] 10. Packaging and checks
+- [x] 10. Packaging and checks
 - [ ] 11. Deploy to AWS
 - [ ] 12. Was MCP worth it?
 

@@ -1,8 +1,27 @@
+# Everything:      docker compose up --build
+# Only Postgres:   docker compose up -d postgres     (to run the services with uv instead)
+
+x-database: &database
+  POSTGRES_HOST: postgres
+  # ":?" stops startup with a clear error if .env is missing a value.
+  POSTGRES_USER: ${POSTGRES_USER:?set in .env}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+  POSTGRES_DB: ${POSTGRES_DB:?set in .env}
+
+x-tracing: &tracing
+  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+  LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
+
+x-service: &service
+  init: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 services:
   postgres:
     image: postgres:17.6
     environment:
-      # ":?" stops startup with a clear error if .env is missing a value.
       POSTGRES_USER: ${POSTGRES_USER:?set in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
       POSTGRES_DB: ${POSTGRES_DB:?set in .env}
@@ -16,6 +35,63 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  migrate:
+    <<: *service
+    build: { context: ., target: migrate }
+    environment:
+      <<: *database
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Each service gets only the secrets it uses. The API and the MCP server have no "ports",
+  # so only the other containers can reach them.
+  api:
+    <<: *service
+    build: { context: ., target: api }
+    environment:
+      <<: *database
+      SERVICE_KEY: ${SERVICE_KEY:?set in .env}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  mcp:
+    <<: *service
+    build: { context: ., target: mcp }
+    environment:
+      <<: [*database, *tracing]
+      SERVICE_KEY: ${SERVICE_KEY:?set in .env}
+      API_URL: http://api:8000
+      MCP_SERVER_URL: ${MCP_SERVER_URL:?set in .env}
+      COGNITO_REGION: ${COGNITO_REGION:?set in .env}
+      COGNITO_USER_POOL_ID: ${COGNITO_USER_POOL_ID:?set in .env}
+      COGNITO_CLIENT_ID: ${COGNITO_CLIENT_ID:?set in .env}
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:?set in .env}
+      APPROVAL_SIGNING_KEY: ${APPROVAL_SIGNING_KEY:?set in .env}
+      TRACKING_SHEET_ID: ${TRACKING_SHEET_ID:?set in .env}
+      GOOGLE_SERVICE_ACCOUNT_FILE: /run/secrets/google.json
+    volumes:
+      - ${GOOGLE_SERVICE_ACCOUNT_FILE:?set in .env}:/run/secrets/google.json:ro
+    depends_on:
+      api: { condition: service_healthy }
+
+  web:
+    <<: *service
+    build: { context: ., target: web }
+    environment:
+      <<: [*database, *tracing]
+      # Tokens are issued for MCP_SERVER_URL, but inside Docker the server is reached at "mcp".
+      MCP_SERVER_URL: ${MCP_SERVER_URL:?set in .env}
+      MCP_CONNECT_URL: http://mcp:9000/mcp
+      COGNITO_CLIENT_ID: ${COGNITO_CLIENT_ID:?set in .env}
+      COGNITO_DOMAIN: ${COGNITO_DOMAIN:?set in .env}
+      APPROVAL_SIGNING_KEY: ${APPROVAL_SIGNING_KEY:?set in .env}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?set in .env}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
+    ports:
+      - "127.0.0.1:8765:8765"
+    depends_on:
+      mcp: { condition: service_healthy }
 
 volumes:
   postgres_data:

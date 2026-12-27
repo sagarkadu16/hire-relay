@@ -15,6 +15,8 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
 
 from mcp_server.api_client import api_get
 from mcp_server.approval import require_approval
@@ -228,12 +230,19 @@ def candidate_statuses() -> list[str]:
     return [status.value for status in CandidateStatus]
 
 
+@mcp.custom_route("/health", methods=["GET"], include_in_schema=False)
+async def health(request: Request) -> Response:
+    """For Docker and the load balancer. The only address here that needs no token."""
+    return JSONResponse({"status": "ok"})
+
+
 if __name__ == "__main__":
     start_tracing("mcp-server")
     address = urlsplit(SERVER_URL)
     mcp.run(
         transport="streamable-http",
-        host="127.0.0.1",
+        # Only this machine by default. A container must also listen to the others.
+        host=os.environ.get("MCP_HOST", "127.0.0.1"),
         port=address.port or 9000,
         streamable_http_path=address.path,
         # No sessions: each request stands alone and is judged by its own token.

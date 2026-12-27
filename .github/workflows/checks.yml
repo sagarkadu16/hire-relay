@@ -1,0 +1,78 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1" # weekly, because new vulnerabilities appear in old code
+
+# The jobs only read the code. No secret is used, so none can leak from here.
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.13.9"
+
+# Actions are pinned to a commit, because a tag such as v7 can be moved to different code.
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_USER: recruiting
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: recruiting
+        ports: ["127.0.0.1:5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      POSTGRES_USER: recruiting
+      POSTGRES_PASSWORD: ci-only
+      POSTGRES_DB: recruiting
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { version: "${{ env.UV_VERSION }}" }
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -q
+
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { version: "${{ env.UV_VERSION }}" }
+      - name: Look for known vulnerabilities
+        run: |
+          uv export --locked --all-groups --no-emit-project --quiet --output-file requirements.txt
+          # GHSA-rr9w-vmjp-9cg9: pillow can crash on a crafted image in ImageMath. It has no fix yet.
+          # Only Streamlit uses pillow here, and this app accepts no images. Remove when fixed.
+          uvx pip-audit --requirement requirements.txt --disable-pip --require-hashes \
+            --ignore-vuln GHSA-rr9w-vmjp-9cg9
+
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [api, mcp, web, migrate]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: docker build --target ${{ matrix.target }} --tag hire-relay-${{ matrix.target }} .
+      - name: Look for known vulnerabilities that have a fix
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: hire-relay-${{ matrix.target }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"

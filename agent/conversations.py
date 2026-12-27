@@ -54,7 +54,9 @@ def saved_state() -> Any:
 
 
 def connect(access_token: str) -> Client:
-    return Client(os.environ["MCP_SERVER_URL"], auth=BearerAuth(access_token))
+    # Tokens are tied to MCP_SERVER_URL. Inside Docker, the same server has another address.
+    url = os.environ.get("MCP_CONNECT_URL") or os.environ["MCP_SERVER_URL"]
+    return Client(url, auth=BearerAuth(access_token))
 
 
 @asynccontextmanager

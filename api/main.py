@@ -23,6 +23,12 @@ Limit = Annotated[int, Query(ge=1, le=20)]
 MAX_INT = 2_147_483_647  # the largest value a Postgres integer column can hold
 
 
+@app.get("/health", include_in_schema=False)
+def health() -> dict[str, str]:
+    """For Docker and the load balancer. It says nothing about the data, so it needs no key."""
+    return {"status": "ok"}
+
+
 @app.get("/candidates", response_model=list[CandidateSummary])
 def list_candidates(
     company_id: CompanyId,
