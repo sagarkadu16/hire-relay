@@ -1,0 +1,12 @@
+[server]
+# Cognito allows this exact address for sign-in, so the port must not change.
+address = "localhost"
+port = 8765
+
+[browser]
+gatherUsageStats = false
+
+[client]
+# Full errors go to the terminal, not to the user.
+showErrorDetails = "none"
+toolbarMode = "minimal"

@@ -114,7 +114,7 @@ async def build_graph(
 
     async def run_write(call: ToolCall, write: Write) -> ToolMessage:
         if not write["approved"]:
-            return ToolMessage(DECLINED, tool_call_id=call["id"], status="error")
+            return ToolMessage(DECLINED, tool_call_id=call["id"], name=call["name"], status="error")
         key = write["idempotency_key"]
         token = sign_approval(user_id, write["tool"], write["arguments"], key)
         return await run_tool_call(client, call, {"idempotency_key": key, "approval_token": token})

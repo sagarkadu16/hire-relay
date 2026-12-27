@@ -83,27 +83,46 @@ def wait_for_callback(url: str) -> dict[str, list[str]]:
     return received[0]
 
 
+def _request_tokens(**data: str) -> dict:
+    response = httpx2.post(
+        f"{os.environ['COGNITO_DOMAIN']}/oauth2/token",
+        data={"client_id": os.environ["COGNITO_CLIENT_ID"], **data},
+        timeout=10,
+    )
+    if response.is_error:
+        # Only the status, because the reply could contain details that end up in a log.
+        raise RuntimeError(f"Cognito refused the request: HTTP {response.status_code}")
+    return response.json()
+
+
+def exchange_code(code: str, verifier: str) -> dict:
+    """Swap the one-time code for access_token, id_token, refresh_token and expires_in."""
+    return _request_tokens(
+        grant_type="authorization_code",
+        code=code,
+        redirect_uri=REDIRECT_URI,
+        code_verifier=verifier,
+    )
+
+
+def refresh_tokens(refresh_token: str) -> dict:
+    """Get a new access token without asking the user to sign in again."""
+    return _request_tokens(grant_type="refresh_token", refresh_token=refresh_token)
+
+
+def logout_url(return_to: str) -> str:
+    """Ends Cognito's own login in the browser too, so the next user is asked who they are."""
+    query = urlencode({"client_id": os.environ["COGNITO_CLIENT_ID"], "logout_uri": return_to})
+    return f"{os.environ['COGNITO_DOMAIN']}/logout?{query}"
+
+
 def login() -> dict[str, str]:
     """Return Cognito's reply, which includes access_token, id_token and refresh_token."""
     domain, client_id = os.environ["COGNITO_DOMAIN"], os.environ["COGNITO_CLIENT_ID"]
     state = secrets.token_urlsafe(32)
     verifier, challenge = make_pkce()
     url = authorize_url(domain, client_id, os.environ["MCP_SERVER_URL"], state, challenge)
-    code = read_code(wait_for_callback(url), state)
-    response = httpx2.post(
-        f"{domain}/oauth2/token",
-        data={
-            "grant_type": "authorization_code",
-            "client_id": client_id,
-            "code": code,
-            "redirect_uri": REDIRECT_URI,
-            "code_verifier": verifier,
-        },
-        timeout=10,
-    )
-    if response.is_error:
-        raise RuntimeError(f"Cognito refused the code: {response.text}")
-    return response.json()
+    return exchange_code(read_code(wait_for_callback(url), state), verifier)
 
 
 async def show_access(tokens: dict[str, str]) -> None:
