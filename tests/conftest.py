@@ -20,6 +20,7 @@ os.environ["GOOGLE_SERVICE_ACCOUNT_FILE"] = "/nonexistent/key.json"
 os.environ["TRACKING_SHEET_ID"] = "test-sheet"
 # Empty values also win over .env, so tests never send traces.
 os.environ["LANGFUSE_PUBLIC_KEY"] = os.environ["LANGFUSE_SECRET_KEY"] = ""
+os.environ["TRACE_CONTENT"] = ""
 
 
 @pytest.fixture(autouse=True)

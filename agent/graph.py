@@ -29,7 +29,8 @@ from agent.mcp_tools import (
     to_model_tool,
     visible_arguments,
 )
-from shared.tracing import tracer
+from agent.trace_content import masked_messages
+from shared.tracing import INPUT, OUTPUT, tracer, traces_content
 
 MAX_STEPS = 8  # model calls per question
 MAX_COST = 0.20  # US dollars per question; the first evals averaged 0.013
@@ -84,7 +85,7 @@ def new_question(text: str) -> dict[str, Any]:
 
 
 def describe_model_call(reply: AIMessage) -> dict[str, Any]:
-    """What to trace: the size and the price, never the words."""
+    """What to always trace: the size and the price. The words need TRACE_CONTENT."""
     usage = reply.usage_metadata or {}
     found = {
         "gen_ai.request.model": reply.response_metadata.get("model_name"),
@@ -112,8 +113,13 @@ async def build_graph(
         with tracer.start_as_current_span("model call") as span:
             span.set_attribute("gen_ai.operation.name", "chat")
             span.set_attribute("langfuse.observation.type", "generation")
-            reply = await model_with_tools.ainvoke([prompt, *state["messages"]])
+            messages = [prompt, *state["messages"]]
+            if traces_content():  # before the call, so a failed call shows its input too
+                span.set_attribute(INPUT, masked_messages(messages))
+            reply = await model_with_tools.ainvoke(messages)
             span.set_attributes(describe_model_call(reply))
+            if traces_content():
+                span.set_attribute(OUTPUT, masked_messages([reply], known=messages))
         return {
             "messages": [reply],
             "steps": state["steps"] + 1,
