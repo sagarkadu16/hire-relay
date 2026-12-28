@@ -1,8 +1,10 @@
 """Tracing, the audit log, the rate limit and the cost cap."""
 
+import json
+
 import httpx2
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from mcp import Client
@@ -18,11 +20,12 @@ from sqlalchemy.exc import OperationalError
 
 from agent import conversations
 from agent.graph import COST_LIMIT_REPLY, MAX_COST, build_graph, new_question
+from agent.trace_content import masked_messages
 from mcp_server import audit, limits
 from mcp_server.db import AuditEntry, SessionLocal
 from mcp_server.models import CandidateDetail
 from mcp_server.server import mcp
-from shared.tracing import ALLOWED, CleanExporter, start_tracing, tracer
+from shared.tracing import ALLOWED, INPUT, OUTPUT, CleanExporter, mask, start_tracing, tracer
 from tests.test_agent import ScriptedModel
 from tests.test_auth import make_token
 from tests.test_auth import url as url
@@ -127,6 +130,81 @@ def test_only_approved_fields_leave_even_when_something_fails(spans):
     assert set(sent.attributes) <= ALLOWED
     assert sent.status.status_code is StatusCode.ERROR
     assert "Priya" not in sent.to_json()
+
+
+# Tracing the words, which is off unless TRACE_CONTENT is "true"
+
+PRIYA = {"id": 12, "name": "Priya Shah", "job_title": "Nurse", "notes": "Wants part-time work"}
+
+
+def tool_result(value):
+    return ToolMessage(json.dumps(value), tool_call_id="call-1", name="a_tool")
+
+
+async def trace_one_question(spans, reply):
+    async with Client(mcp) as client:
+        graph = await build_graph(client, ScriptedModel(reply), InMemorySaver(), "user-1")
+        question = new_question("Tell me about PRIYA SHAH")
+        question["messages"].insert(0, tool_result(PRIYA))
+        await graph.ainvoke(question, {"configurable": {"thread_id": "1"}})
+    [span] = [s for s in spans.get_finished_spans() if s.name == "model call"]
+    return span
+
+
+@pytest.mark.parametrize("setting", ["", "false", "1"])
+async def test_words_are_not_traced_by_default(spans, monkeypatch, setting):
+    monkeypatch.setenv("TRACE_CONTENT", setting)
+    span = await trace_one_question(spans, AIMessage("Priya is a nurse."))
+    assert not {INPUT, OUTPUT} & set(span.attributes)
+
+
+async def test_words_are_traced_and_masked_when_turned_on(spans, monkeypatch):
+    monkeypatch.setenv("TRACE_CONTENT", "true")
+    reply = AIMessage("Priya is a nurse. Write to priya@example.com or +44 7700 900123.")
+    span = await trace_one_question(spans, reply)
+    [output] = json.loads(span.attributes[OUTPUT])
+    assert output["content"] == "[candidate 12] is a nurse. Write to [email] or [phone]."
+    sent = json.loads(span.attributes[INPUT])
+    assert sent[-1] == {"role": "human", "content": "Tell me about [candidate 12]"}
+    for private in ("priya", "shah", "part-time", "7700"):
+        assert private not in span.to_json().lower()
+
+
+async def test_only_content_fields_are_added_when_turned_on(spans, monkeypatch):
+    monkeypatch.setenv("TRACE_CONTENT", "true")
+    with tracer.start_as_current_span("step") as span:
+        span.set_attributes({"message": "Priya", INPUT: "a@example.com"})
+    [sent] = spans.get_finished_spans()
+    assert dict(sent.attributes) == {INPUT: "[email]"}
+
+
+def test_hidden_arguments_are_never_traced():
+    arguments = {"text": "Hi", "idempotency_key": "key-1", "approval_token": "secret-1"}
+    call = {"name": TOOL, "args": arguments, "id": "call-1"}
+    [message] = json.loads(masked_messages([AIMessage("", tool_calls=[call])]))
+    assert message["tool_calls"] == [{"tool": TOOL, "arguments": {"text": "Hi"}}]
+
+
+def test_people_who_share_a_name_are_not_mixed_up():
+    people = [PRIYA, PRIYA | {"id": 13, "name": "Priya Rao"}]
+    messages = [tool_result({"candidates": people}), HumanMessage("Priya, Priya Shah, Priya Rao")]
+    assert json.loads(masked_messages(messages))[1]["content"] == (
+        "[name], [candidate 12], [candidate 13]"
+    )
+
+
+def test_template_names_stay_readable():
+    template = {"id": 1, "name": "First week check-in", "body": "Hi {names}"}
+    [message] = json.loads(masked_messages([tool_result({"templates": [template]})]))
+    assert message["content"]["templates"] == [template]
+
+
+def test_masking_keeps_dates_and_valid_json():
+    token = make_token("viewer", "company-acme")
+    text = f'Line\nme@example.com "2026-01-31 2026-02-01" {token}\n(020) 7946-0958'
+    assert json.loads(mask(json.dumps([text]))) == [
+        'Line\n[email] "2026-01-31 2026-02-01" [token]\n[phone]'
+    ]
 
 
 def test_the_app_works_without_langfuse():

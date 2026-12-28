@@ -51,6 +51,7 @@ cp .env.example .env
 | `GOOGLE_SERVICE_ACCOUNT_FILE` | The full path of a Google Cloud service account's JSON key. Enable the Google Sheets API, and keep the file outside this folder |
 | `TRACKING_SHEET_ID` | A Google Sheet shared with the service account's email as Editor. First row: `Candidate ID`, `Name`, `Job title`, `Placed date`, `Request key` |
 | `LANGFUSE_*` | Optional: keys from [Langfuse](https://langfuse.com), to see traces |
+| `TRACE_CONTENT` | Optional: `true` also traces what the model read and wrote, masked. For local use with synthetic data only |
 
 ### 2. Create the sign-in service
 
@@ -235,7 +236,7 @@ The failure: asked for "a check-in summary", the model added the candidates to t
 - **The company comes from the login.** No tool accepts a company, and another company's record looks like one that does not exist.
 - **A timeout is `unknown`, not `failed`.** A Slack webhook cannot be asked what happened, so the user is told to check. For Google Sheets, the server searches the sheet for the request key.
 - **Only reads are retried.** Repeating a write could post twice.
-- **Traces hold no content.** Only an approved list of fields is sent, never messages or names.
+- **Traces hold no content by default.** Only an approved list of fields is sent, never messages or names. Locally, `TRACE_CONTENT=true` adds masked messages. Masking can miss a name typed before any lookup, or notes the model repeats, so AWS never gets this setting.
 - **No audit record, no write.** If the approval cannot be recorded, nothing is sent.
 - **A custom MCP adapter.** `langchain-mcp-adapters` 0.3.2 needs MCP SDK 1.x, and this project uses 2.x.
 

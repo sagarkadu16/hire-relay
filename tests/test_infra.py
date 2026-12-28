@@ -112,6 +112,11 @@ def test_each_service_gets_only_its_own_secrets(aws):
     }
 
 
+def test_aws_never_traces_content(aws):
+    for stack in ("RecruitingMcpApp", "RecruitingMcpMigrations"):
+        assert "TRACE_CONTENT" not in json.dumps(aws[stack])
+
+
 def test_no_secret_is_a_plain_setting(aws):
     for stack in ("RecruitingMcpApp", "RecruitingMcpMigrations"):
         for task in containers(aws[stack]).values():
